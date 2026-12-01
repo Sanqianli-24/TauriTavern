@@ -23,9 +23,11 @@ async function hashBlob(blob) {
 }
 
 export function createBrowserStorageSync(command) {
-    let saved = new Map();
+    // Keep raw localStorage strings and binary digests from the last committed capture.
+    let committed = new Map();
 
     async function capture() {
+        const previous = committed;
         const entries = new Map();
         const blocked = [];
         const retainKinds = [];
@@ -36,7 +38,7 @@ export function createBrowserStorageSync(command) {
                 if (key === null || !isPortableKey(key)) continue;
                 const value = localStorage.getItem(key);
                 if (value !== null) {
-                    entries.set(entryId('l', key), encodeEntry({ kind: 'localStorage', key, value }));
+                    entries.set(entryId('l', key), { kind: 'localStorage', key, value });
                 }
             }
         } catch {
@@ -73,22 +75,24 @@ export function createBrowserStorageSync(command) {
         }
 
         const batch = await command({ action: 'begin', entries: [...entries.keys()], blocked, retainKinds });
-        const digests = new Map();
+        const captured = new Map();
         try {
-            for (const [entry, blob] of entries) {
-                const digest = await hashBlob(blob);
-                digests.set(entry, digest);
-                if (saved.get(entry) === digest) continue;
+            for (const [entry, source] of entries) {
+                const local = source.kind === 'localStorage';
+                const value = local ? source.value : await hashBlob(source);
+                captured.set(entry, value);
+                if (previous.get(entry) === value) continue;
+                const blob = local ? encodeEntry(source) : source;
                 for (let offset = 0; offset < blob.size; offset += FRAME_BYTES) {
                     const bytes = new Uint8Array(await blob.slice(offset, offset + FRAME_BYTES).arrayBuffer());
                     await command({ action: 'append', batch, entry, data: encodeBytesToBase64(bytes) });
                 }
             }
             await command({ action: 'finish', batch });
-            saved = digests;
+            if (committed === previous) committed = captured;
         } catch (error) {
             await command({ action: 'abort', batch }).catch(() => {});
-            saved.clear();
+            if (committed === previous) committed = new Map();
             throw error;
         }
         return issues;
@@ -152,10 +156,10 @@ export function createBrowserStorageSync(command) {
                 throw new Error('Unknown browser storage entry type');
         }
         await command({ action: 'acknowledge', entry: change.entry });
-        saved.delete(change.entry);
+        committed.delete(change.entry);
     }
 
-    return { capture, restore, reset: () => saved.clear() };
+    return { capture, restore, reset: () => { committed = new Map(); } };
 }
 
 async function captureFileSystem(directory, parents, entries) {
