@@ -1028,10 +1028,12 @@ mod tests {
 
         let symlink_result = create_test_symlink(Path::new("real.txt"), &from.join("link.txt"));
         if let Err(error) = symlink_result {
-            if matches!(
-                error.kind(),
-                io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
-            ) {
+            let denied = error.kind() == io::ErrorKind::PermissionDenied;
+            #[cfg(windows)]
+            let denied = denied
+                || error.raw_os_error()
+                    == Some(windows::Win32::Foundation::ERROR_PRIVILEGE_NOT_HELD.0 as i32);
+            if denied || error.kind() == io::ErrorKind::Unsupported {
                 eprintln!("Skipping symlink copy test: {error}");
                 return;
             }
