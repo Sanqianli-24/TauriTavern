@@ -34,6 +34,7 @@ import {
     default_avatar,
     addOneMessage,
     finalizeMessageContent,
+    beginChatSelection,
     clearChat,
     Generate,
     select_rm_info,
@@ -90,6 +91,7 @@ import {
     resetChatSurfaceView,
     withChatSurfaceStructureMutation,
 } from '../script.js';
+import { getListThumbnailUrl } from './tauri/list-thumbnails.js';
 import { printTagList, createTagMapFromList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, printTagFilters, tag_filter_type } from './tags.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { isExternalMediaAllowed } from './chats.js';
@@ -953,7 +955,7 @@ function getGroupAvatar(group) {
         for (const member of group.members) {
             const charIndex = characters.findIndex(x => x.avatar === member);
             if (charIndex !== -1 && characters[charIndex].avatar !== 'none') {
-                const avatar = getThumbnailUrl('avatar', characters[charIndex].avatar);
+                const avatar = getListThumbnailUrl('avatar', characters[charIndex].avatar);
                 memberAvatars.push(avatar);
             }
             if (memberAvatars.length === 4) {
@@ -1751,7 +1753,7 @@ function printGroupMembers(pageNumber = undefined) {
  * @returns {JQuery<HTMLElement>} jQuery element representing the group character block
  */
 function getGroupCharacterBlock(character) {
-    const avatar = getThumbnailUrl('avatar', character.avatar);
+    const avatar = getListThumbnailUrl('avatar', character.avatar);
     const template = $('#group_member_template .group_member').clone();
     const isFav = !!character.fav || character.fav == 'true';
     template.data('id', character.avatar);
@@ -2110,7 +2112,9 @@ export async function openGroupById(groupId, { chatId } = {}) {
 
     if (!is_send_press && !is_group_generating) {
         const switchingGroup = selected_group !== groupId;
+        const isCurrent = beginChatSelection(`group:${groupId}`, switchingGroup || chatId !== undefined);
         const allowNewChat = switchingGroup && chatId === undefined && !(await hasPersistedGroupChats(groupId));
+        if (!isCurrent()) return false;
         select_group_chats(groupId, false);
 
         if (switchingGroup || chatId !== undefined) {
@@ -2118,7 +2122,8 @@ export async function openGroupById(groupId, { chatId } = {}) {
             setCharacterId(undefined);
             setCharacterName('');
             resetSelectedGroup();
-            await clearChat({ clearData: true });
+            await clearChat({ clearData: true, isCurrent });
+            if (!isCurrent()) return false;
             cancelTtsPlay();
             selected_group = groupId;
             setEditedMessageId(undefined);
@@ -2127,7 +2132,7 @@ export async function openGroupById(groupId, { chatId } = {}) {
             group.chat_id = targetChat;
             await getGroupChat(groupId, false, { allowNewChat });
 
-            if (selected_group !== groupId || getCurrentChatId() !== targetChat) {
+            if (!isCurrent() || selected_group !== groupId || getCurrentChatId() !== targetChat) {
                 return false;
             }
             if (chatId !== undefined) {
@@ -2137,6 +2142,7 @@ export async function openGroupById(groupId, { chatId } = {}) {
                     toastr.warning(error.message, t`Chat opened, but the group's current chat could not be saved.`);
                 });
             }
+            if (!isCurrent()) return false;
             focusChatInput(ChatInputFocusIntent.NAVIGATION);
             return true;
         }

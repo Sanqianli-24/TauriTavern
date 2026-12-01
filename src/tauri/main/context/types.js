@@ -56,7 +56,6 @@ export {};
  *   parseTimestamp: (sendDate: any) => number;
  *   exportChatAsText: (frontendChat: any) => string;
  *   exportChatAsJsonl: (frontendChat: any[]) => string;
- *   findAvatarByCharacterId: (characterId: any) => string;
  *   createCharacterFromForm: (formData: FormData, requestUrl: URL) => Promise<CharacterCreateOutcome>;
  *   createCharacterFromPayload: (payload: Record<string, any>) => Promise<CharacterCreateOutcome>;
  *   editCharacterFromForm: (formData: FormData, requestUrl: URL) => Promise<void>;

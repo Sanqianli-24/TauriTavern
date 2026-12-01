@@ -33,6 +33,7 @@ test('chat persistence and navigation', async (context) => {
     let listReads = 0;
     let storedChat;
     let entityKind;
+    let duplicateCards;
     let fullSaveError;
 
     function readHeader(fileName) {
@@ -46,6 +47,16 @@ test('chat persistence and navigation', async (context) => {
 
     const hostInvoke = window.__TAURI__.core.invoke;
     window.__TAURI__.core.invoke = async (command, args, options) => {
+        if (duplicateCards) {
+            if (command === 'get_all_characters') return duplicateCards;
+            if (command === 'list_recent_chat_summaries') {
+                return duplicateCards.map(card => ({
+                    character_name: card.avatar.slice(0, -4), file_name: 'shared.jsonl',
+                    message_count: 1, date: Date.UTC(2026, 0, 1),
+                }));
+            }
+            if (command === 'get_chat_payload_path' && args.fileName === 'shared') return args.characterName;
+        }
         switch (command) {
             case 'get_character_chats_by_id':
                 return [...payloads.keys()].map(file_name => ({ file_name, chat_items: 1 }));
@@ -220,8 +231,10 @@ test('chat persistence and navigation', async (context) => {
         const coldSwipes = getModule('scripts/tauri/chat/cold-swipes.js').namespace;
         main.eventSource.on(main.event_types.CHAT_CHANGED, id => changed.push(id));
 
+        const hostFetch = window.fetch.bind(window);
         window.fetch = async (url, options) => {
             const body = options?.body ? JSON.parse(options.body) : undefined;
+            if (duplicateCards && url === '/api/chats/recent') return hostFetch(url, options);
             switch (url) {
                 case '/api/settings/get': return window.Response.json({ result: 'file not find' });
                 case '/api/settings/save': return window.Response.json({
@@ -416,6 +429,127 @@ test('chat persistence and navigation', async (context) => {
                 await Promise.all([saving, deletion]);
                 await window.happyDOM.waitUntilComplete();
                 window.__TAURI__.core.invoke = invoke;
+                window.fetch = fetch;
+            }
+        });
+
+        await context.test('welcome and pinned sidebar open the correct same-name card and chat', async () => {
+            await reset('character');
+            const listImages = getModule('scripts/tauri/list-thumbnails.js').namespace;
+            listImages.initializeListThumbnails({ avatar_persona_original_images_enabled: true });
+            const model = main.characters[0];
+            duplicateCards = ['Luna.png', 'Luna1.png'].map(avatar => ({ ...model, name: 'Luna', avatar }));
+            main.characters.splice(0, main.characters.length, ...duplicateCards);
+            payloads.set('Luna', chatPayload('First card'));
+            payloads.set('Luna1', chatPayload('Second card'));
+            const { document } = window;
+            try {
+                await hostFetch('/api/characters/all', { method: 'POST', body: '{}' });
+                await welcome.openWelcomeScreen();
+                const first = document.querySelector('.recentChat[data-avatar="Luna.png"][data-file="shared"]');
+                const second = document.querySelector('.recentChat[data-avatar="Luna1.png"][data-file="shared"]');
+                assert.ok(first && second, 'Both cards own a row');
+                assert.equal(new URL(first.querySelector('.avatar img').src).searchParams.get('list'), 'true');
+                second.querySelector('.pinChat').click();
+                await window.happyDOM.waitUntilComplete();
+                const pinned = document.querySelector('#tt-session-list .tt-session-button');
+                assert.equal(pinned.dataset.sessionKey, 'char_Luna1.png_shared.jsonl');
+                document.querySelector('.recentChat[data-avatar="Luna.png"][data-file="shared"]').click();
+                await window.happyDOM.waitUntilComplete();
+                assert.equal(main.chat.at(-1).mes, 'First card');
+                document.querySelector('#tt-session-list [data-session-key="char_Luna1.png_shared.jsonl"]').click();
+                await window.happyDOM.waitUntilComplete();
+                assert.equal(main.chat.at(-1).mes, 'Second card');
+                assert.deepEqual(errors, []);
+            } finally {
+                duplicateCards = undefined;
+                listImages.initializeListThumbnails({ avatar_persona_original_images_enabled: false });
+            }
+        });
+
+        await context.test('normal card opens list names only and recover a deleted chat by recency', async () => {
+            const fetch = window.fetch;
+            const queries = [];
+            window.fetch = async (url, options) => {
+                if (url !== '/api/characters/chats') return fetch(url, options);
+                const { simple } = JSON.parse(options.body);
+                queries.push(simple);
+                return window.Response.json(['default-chat', 'target-chat', 'later-chat'].map((name, i) => ({
+                    file_name: name + '.jsonl', last_mes: simple ? 0 : Date.UTC(2026, 0, i + 1),
+                })));
+            };
+            try {
+                await reset('character');
+                await main.selectCharacterById(0);
+                assert.deepEqual(queries, [true]);
+                assert.equal(main.getCurrentChatId(), 'default-chat');
+                queries.length = 0;
+                await reset('character');
+                main.characters[0].chat = 'deleted';
+                await main.selectCharacterById(0);
+                assert.deepEqual(queries, [true, false]);
+                assert.equal(storedChat, 'later-chat');
+                assert.deepEqual(errors, []);
+            } finally {
+                window.fetch = fetch;
+            }
+        });
+
+        await context.test('a slow first file listing yields to a later card selection', async () => {
+            await reset('character');
+            main.characters.push({ ...main.characters[0], avatar: 'Another.png', chat: 'later-chat' });
+            const fetch = window.fetch;
+            const entered = Promise.withResolvers();
+            const release = Promise.withResolvers();
+            window.fetch = async (url, options) => {
+                if (url === '/api/characters/chats' && JSON.parse(options.body).avatar_url === 'Review.png') {
+                    entered.resolve();
+                    await release.promise;
+                }
+                return fetch(url, options);
+            };
+            const opening = main.selectCharacterById(0);
+            try {
+                await entered.promise;
+                await main.selectCharacterById(1);
+            } finally {
+                release.resolve();
+                await opening;
+                window.fetch = fetch;
+            }
+            assert.equal(main.getCurrentChatId(), 'later-chat');
+            assert.deepEqual(loads.map(load => load.fileName), ['later-chat']);
+            assert.deepEqual(errors, []);
+        });
+
+        await context.test('recovering a missing current chat does not reclaim a chat opened meanwhile', async () => {
+            await reset('character');
+            main.characters[0].chat = 'missing-chat';
+            const entered = Promise.withResolvers();
+            const release = Promise.withResolvers();
+            const fetch = window.fetch;
+            window.fetch = async (url, options) => {
+                if (url === '/api/characters/chats' && JSON.parse(options.body).simple === false) {
+                    entered.resolve();
+                    await release.promise;
+                }
+                return fetch(url, options);
+            };
+            let opening;
+            try {
+                opening = main.selectCharacterById(0);
+                await entered.promise;
+                await openExplicit('later-chat');
+                release.resolve();
+                await opening;
+                assert.deepEqual(writes, ['later-chat']);
+                assert.equal(storedChat, 'later-chat');
+                assert.equal(main.getCurrentChatId(), 'later-chat');
+                assert.deepEqual(Array.from(main.chat, message => message.mes), ['later-chat']);
+                assert.deepEqual(errors, []);
+            } finally {
+                release.resolve();
+                await opening;
                 window.fetch = fetch;
             }
         });

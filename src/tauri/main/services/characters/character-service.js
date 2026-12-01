@@ -1,8 +1,6 @@
 // @ts-check
 
 import {
-    assertCharacterAvatarFileName,
-    characterAvatarFileNameFromStem,
     characterStemFromAvatarFileName,
     hasCharacterAvatarIdentity,
 } from './character-identity.js';
@@ -442,42 +440,6 @@ export function createCharacterService({ safeInvoke }) {
         return readCharacterById(characterId);
     }
 
-    /** @param {any} characterId */
-    function findAvatarByCharacterId(characterId) {
-        const key = String(characterId || '');
-        if (!key) {
-            return '';
-        }
-
-        const byDisplayName = characterByDisplayName.get(key);
-        if (byDisplayName?.avatar) {
-            return byDisplayName.avatar;
-        }
-
-        const byInternalId = characterById.get(key);
-        if (byInternalId?.avatar) {
-            return byInternalId.avatar;
-        }
-
-        try {
-            const avatarFileName = assertCharacterAvatarFileName(key, 'characterId');
-            const byAvatar = characterByAvatar.get(avatarFileName);
-            if (byAvatar?.avatar) {
-                return byAvatar.avatar;
-            }
-        } catch {
-            // characterId is normally a storage stem; exact avatar filenames are accepted for callers that already have one.
-        }
-
-        const pngName = characterAvatarFileNameFromStem(key);
-        const byPng = characterByAvatar.get(pngName);
-        if (byPng?.avatar) {
-            return byPng.avatar;
-        }
-
-        return pngName;
-    }
-
     return {
         normalizeCharacter,
         normalizeExtensions,
@@ -486,6 +448,5 @@ export function createCharacterService({ safeInvoke }) {
         resolveCharacterId,
         resolveExistingCharacterId,
         getSingleCharacter,
-        findAvatarByCharacterId,
     };
 }

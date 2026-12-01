@@ -1,7 +1,7 @@
 {
   "name": "tauritavern",
   "private": true,
-  "version": "2.4.9",
+  "version": "2.4.10",
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "scripts": {

@@ -177,6 +177,7 @@ export async function createBrowserRuntime({ identity = HOSTS.windows, fixture =
         main.reloadMarkdownProcessor();
         getModule('tauri/main/services/chat-surface/chat-virtualization-state.js').namespace
             .initializeChatVirtualization({ chat_virtualization_enabled: false });
+        getModule('scripts/tauri/list-thumbnails.js').namespace.initializeListThumbnails({ avatar_persona_original_images_enabled: false });
         await getModule('scripts/system-messages.js').namespace.initSystemMessages();
         return main;
     }

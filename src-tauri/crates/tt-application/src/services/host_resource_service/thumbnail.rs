@@ -24,9 +24,13 @@ pub(super) fn serve_thumbnail(
         _ => return response::method_not_allowed(THUMBNAIL_ALLOWED_METHODS),
     }
 
-    let query = request.uri().query().unwrap_or("");
-    let (thumbnail_type, file, static_preview) = match parse_thumbnail_query(query) {
-        Ok(value) => value,
+    let ThumbnailQuery {
+        thumbnail_type,
+        file,
+        static_preview,
+        list,
+    } = match parse_thumbnail_query(request.uri().query().unwrap_or("")) {
+        Ok(query) => query,
         Err(error) => {
             return response::error(error.status_code(), error.message());
         }
@@ -48,7 +52,7 @@ pub(super) fn serve_thumbnail(
 
     let selection = match kind {
         ThumbnailKind::Avatar | ThumbnailKind::Persona
-            if avatar_persona_original_images_enabled =>
+            if avatar_persona_original_images_enabled && !list =>
         {
             ThumbnailSelection::Original
         }
@@ -134,10 +138,26 @@ impl ThumbnailQueryError {
     }
 }
 
-fn parse_thumbnail_query(query: &str) -> Result<(String, String, bool), ThumbnailQueryError> {
+struct ThumbnailQuery {
+    thumbnail_type: String,
+    file: String,
+    static_preview: bool,
+    list: bool,
+}
+
+fn parse_thumbnail_flag(value: &str) -> Result<bool, ThumbnailQueryError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(ThumbnailQueryError::InvalidQuery),
+    }
+}
+
+fn parse_thumbnail_query(query: &str) -> Result<ThumbnailQuery, ThumbnailQueryError> {
     let mut thumbnail_type = None;
     let mut file = None;
     let mut static_preview = false;
+    let mut list = false;
 
     for pair in query.split('&') {
         if pair.is_empty() {
@@ -156,13 +176,8 @@ fn parse_thumbnail_query(query: &str) -> Result<(String, String, bool), Thumbnai
         match key.as_str() {
             "type" => thumbnail_type = Some(value),
             "file" => file = Some(value),
-            "static" => {
-                static_preview = match value.as_str() {
-                    "true" => true,
-                    "false" => false,
-                    _ => return Err(ThumbnailQueryError::InvalidQuery),
-                }
-            }
+            "static" => static_preview = parse_thumbnail_flag(&value)?,
+            "list" => list = parse_thumbnail_flag(&value)?,
             _ => {}
         }
     }
@@ -184,7 +199,12 @@ fn parse_thumbnail_query(query: &str) -> Result<(String, String, bool), Thumbnai
         return Err(ThumbnailQueryError::ForbiddenFile);
     }
 
-    Ok((normalized_type, file, static_preview))
+    Ok(ThumbnailQuery {
+        thumbnail_type: normalized_type,
+        file,
+        static_preview,
+        list,
+    })
 }
 
 #[cfg(test)]
@@ -229,25 +249,37 @@ mod tests {
     }
 
     #[test]
-    fn avatar_original_policy_disables_thumbnail_cache() {
-        let store = store();
-
-        let response = serve_thumbnail(
-            &store,
-            true,
-            &test_support::request(Method::GET, "/thumbnail?type=avatar&file=a.png"),
-            HostResourceDeliveryCapabilities::new(true, false),
-        );
-
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            store.requests.lock().expect("lock").as_slice(),
-            &[ThumbnailAssetRequest {
-                kind: ThumbnailKind::Avatar,
-                file: "a.png".to_string(),
-                selection: ThumbnailSelection::Original,
-            }]
-        );
+    fn original_images_setting_spares_list_thumbnails() {
+        for (kind, query_type) in [
+            (ThumbnailKind::Avatar, "avatar"),
+            (ThumbnailKind::Persona, "persona"),
+        ] {
+            for (originals, list, expected) in [
+                (true, true, ThumbnailSelection::PreferGenerated),
+                (true, false, ThumbnailSelection::Original),
+                (false, true, ThumbnailSelection::PreferGenerated),
+                (false, false, ThumbnailSelection::PreferGenerated),
+            ] {
+                let store = store();
+                let scope = if list { "&list=true" } else { "" };
+                let url = format!("/thumbnail?type={query_type}{scope}&file=a.png");
+                let response = serve_thumbnail(
+                    &store,
+                    originals,
+                    &test_support::request(Method::GET, &url),
+                    HostResourceDeliveryCapabilities::new(true, false),
+                );
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(
+                    store.requests.lock().expect("lock").as_slice(),
+                    &[ThumbnailAssetRequest {
+                        kind,
+                        file: "a.png".to_string(),
+                        selection: expected,
+                    }]
+                );
+            }
+        }
     }
 
     #[test]

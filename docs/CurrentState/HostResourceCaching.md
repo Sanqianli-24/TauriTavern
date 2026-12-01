@@ -116,6 +116,8 @@ identity 与 JPEG 是同一个原子 artifact：旧缓存、上游 SillyTavern �
 
 默认 `/thumbnail` 保持上游选择语义：静态图优先 generated JPEG，动画与无法生成的普通缩略图可回退 original。`/thumbnail?type=bg&...&static=true` 是 gallery/folder 专用的强制静态表示：可解码 GIF/WebP/APNG 生成 first-frame JPEG；生成失败直接报错，绝不把动画 original 冒充静态预览。MP4 不引入视频解码依赖，前端预览使用占位；active background 与媒体播放始终读取 raw `/backgrounds/*`。
 
+开启角色和用户头像原图设置后，聊天采用原图。第一方列表使用 `list=true` 请求优先生成的缩略图，关闭原图时与聊天共用同一资源地址。详见 [FrontendHostContract §4.4](../FrontendHostContract.md#44-浏览器资源契约public)。
+
 ## 6. 平台 delivery
 
 Android `WebResourceResponse` 和当前 Wry Android adapter 不支持 300-399。Host Resource 因此先产生标准逻辑决策，再按入口交付：

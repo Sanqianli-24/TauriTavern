@@ -29,6 +29,8 @@ import {
     isChatVirtualizationEnabled,
 } from './tauri/main/services/chat-surface/chat-virtualization-state.js';
 import { initDrawers, getTopLevelDrawerPanel, isTopLevelDrawerOpen, setTopLevelDrawerOpen, toggleInlineDrawer } from './scripts/drawers.js';
+import { getListThumbnailUrl, initializeListThumbnails } from './scripts/tauri/list-thumbnails.js';
+import { buildThumbnailUrl } from './tauri/main/context/asset-path-helpers.js';
 import { initializeCodeMirrorEditor } from './scripts/tauri/codemirror-editor.js';
 import { getStreamingRenderInterval, normalizeStreamingFps, shouldCommitStreamingMessage } from './scripts/tauri/perf/streaming-render-policy.js';
 import {
@@ -1165,6 +1167,7 @@ async function firstLoadInit() {
         initializeChatVirtualization(tauriTavernSettings);
         initializeColdSwipes(tauriTavernSettings);
         initializeCodeMirrorEditor(tauriTavernSettings);
+        initializeListThumbnails(tauriTavernSettings);
 
         const tokenResponse = await fetch('/csrf-token');
         if (!tokenResponse.ok) {
@@ -1439,7 +1442,13 @@ export function resultCheckStatus() {
     stopStatusLoading();
 }
 
-async function getPersistedCharacterChats(avatar) {
+/**
+ * Lists a character's persisted chats. A simple listing carries file names only and reads no chat content.
+ * @param {string} avatar Avatar file name
+ * @param {{ simple: boolean }} options
+ * @returns {Promise<any[]>}
+ */
+async function listPersistedCharacterChats(avatar, { simple }) {
     const character = characters.find(character => character.avatar === avatar);
     if (!character) {
         return [];
@@ -1448,7 +1457,7 @@ async function getPersistedCharacterChats(avatar) {
     const response = await fetch('/api/characters/chats', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_url: character.avatar, ch_name: character.name }),
+        body: JSON.stringify({ avatar_url: character.avatar, ch_name: character.name, simple }),
     });
 
     if (!response.ok) {
@@ -1460,7 +1469,11 @@ async function getPersistedCharacterChats(avatar) {
         throw new Error('Character chat list could not be loaded');
     }
 
-    const chats = Array.isArray(data) ? data : Object.values(data ?? {});
+    return Array.isArray(data) ? data : Object.values(data ?? {});
+}
+
+async function getPersistedCharacterChats(avatar) {
+    const chats = await listPersistedCharacterChats(avatar, { simple: false });
     chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
     return chats;
 }
@@ -1468,15 +1481,29 @@ async function getPersistedCharacterChats(avatar) {
 /**
  * Resolves the chat a character opens: its current chat while it still exists, otherwise its most recent one.
  * A character without persisted chats keeps its current chat name so a new chat can be created under it.
- * @param {{ file_name: string }[]} persistedChats Persisted chats, most recent first
+ * @param {string} avatar Avatar file name
+ * @param {{ file_name: string }[]} chatFiles Persisted chat files in any order
  * @param {string} currentChat Chat name stored in the character
- * @returns {string} Chat name to open
+ * @returns {Promise<string>} Chat name to open
  */
-function resolvePersistedChat(persistedChats, currentChat) {
-    if (persistedChats.length === 0 || persistedChats.some(chat => normalizeChatFileName(chat.file_name) === currentChat)) {
+async function resolvePersistedChat(avatar, chatFiles, currentChat) {
+    if (chatFiles.length === 0 || chatFiles.some(chat => normalizeChatFileName(chat.file_name) === currentChat)) {
         return currentChat;
     }
-    return normalizeChatFileName(persistedChats[0].file_name);
+    const [latest] = await getPersistedCharacterChats(avatar);
+    if (!latest) throw new Error('The character’s chats changed while opening. Please select the character again.');
+    return normalizeChatFileName(latest.file_name);
+}
+
+let latestChatSelection;
+
+/** An open can outlive the tap that started it. Reselecting its drawer keeps an in-flight open alive. */
+export function beginChatSelection(entity, opening = true) {
+    if (opening || latestChatSelection?.entity !== entity) {
+        latestChatSelection = { entity };
+    }
+    const selection = latestChatSelection;
+    return () => latestChatSelection === selection;
 }
 
 /**
@@ -1505,49 +1532,58 @@ export async function selectCharacterById(id, { switchMenu = true, chatFile } = 
         return;
     }
 
-    if (selected_group || String(this_chid) !== String(id) || chatFile !== undefined) {
-        if (!is_send_press) {
-            const persistedChats = chatFile === undefined ? await getPersistedCharacterChats(avatar) : [];
-            const allowNewChat = chatFile === undefined && persistedChats.length === 0;
-            setCharacterId(undefined);
-            setCharacterName('');
-            resetSelectedGroup();
-            await clearChat({ clearData: true });
-            cancelTtsPlay();
-            this_edit_mes_id = undefined;
-            selected_button = 'character_edit';
-            setCharacterId(id);
-            chat_metadata = {};
+    const switching = Boolean(selected_group) || String(this_chid) !== String(id) || chatFile !== undefined;
+    if (switching && is_send_press) return;
+    const isCurrent = beginChatSelection(`character:${avatar}`, switching);
+    if (switching) {
+        const chatFiles = chatFile === undefined ? await listPersistedCharacterChats(avatar, { simple: true }) : [];
+        if (!isCurrent() || characters[id]?.avatar !== avatar) return;
+        const allowNewChat = chatFile === undefined && chatFiles.length === 0;
+        setCharacterId(undefined);
+        setCharacterName('');
+        resetSelectedGroup();
+        await clearChat({ clearData: true, isCurrent });
+        if (!isCurrent()) return;
+        cancelTtsPlay();
+        this_edit_mes_id = undefined;
+        selected_button = 'character_edit';
+        setCharacterId(id);
+        chat_metadata = {};
 
-            await unshallowCharacter(id);
-            if (selected_group || String(this_chid) !== String(id)) {
-                return;
-            }
-
-            const previousChat = characters[id].chat;
-            const targetChat = chatFile ?? resolvePersistedChat(persistedChats, previousChat);
-            characters[id].chat = targetChat;
-            await getChat({ allowNewChat });
-
-            if (selected_group || String(this_chid) !== String(id) || characters[id]?.chat !== targetChat) {
-                return;
-            }
-            if (chatFile !== undefined || targetChat !== previousChat) {
-                await updateRemoteChatName(characters.findIndex(character => character.avatar === avatar), targetChat).catch(error => {
-                    console.error('Chat opened, but its current-chat record could not be saved:', error);
-                    toastr.warning(error.message, t`Chat opened, but the character's current chat could not be saved.`);
-                });
-            }
-            focusChatInput(ChatInputFocusIntent.NAVIGATION);
+        await unshallowCharacter(id);
+        if (!isCurrent() || selected_group || String(this_chid) !== String(id)) {
+            return;
         }
+
+        // After each await, this switch goes on only while the group, the character and the chat it last saw are unchanged.
+        const superseded = seenChat => !isCurrent() || selected_group || String(this_chid) !== String(id) || characters[id]?.chat !== seenChat;
+        const previousChat = characters[id].chat;
+        const targetChat = chatFile ?? await resolvePersistedChat(avatar, chatFiles, previousChat);
+        if (superseded(previousChat)) {
+            return;
+        }
+        characters[id].chat = targetChat;
+        await getChat({ allowNewChat });
+
+        if (superseded(targetChat)) {
+            return;
+        }
+        if (chatFile !== undefined || targetChat !== previousChat) {
+            await updateRemoteChatName(characters.findIndex(character => character.avatar === avatar), targetChat).catch(error => {
+                console.error('Chat opened, but its current-chat record could not be saved:', error);
+                toastr.warning(error.message, t`Chat opened, but the character's current chat could not be saved.`);
+            });
+        }
+        if (isCurrent()) focusChatInput(ChatInputFocusIntent.NAVIGATION);
     } else {
         //if clicked on character that was already selected
         switchMenu && (selected_button = 'character_edit');
         await unshallowCharacter(this_chid);
+        if (!isCurrent()) return;
         select_selected_character(this_chid, { switchMenu });
     }
 
-    if (!selected_group && String(this_chid) === String(id)) {
+    if (isCurrent() && !selected_group && String(this_chid) === String(id)) {
         setActiveCharacter(characters[id]);
     }
 }
@@ -1590,7 +1626,7 @@ async function getHiddenBlock(hidden) {
 function getCharacterBlock(item, id) {
     let this_avatar = default_avatar;
     if (item.avatar != 'none') {
-        this_avatar = getThumbnailUrl('avatar', item.avatar);
+        this_avatar = getListThumbnailUrl('avatar', item.avatar);
     }
     // Populate the template
     const template = $('#character_template .character_select').clone();
@@ -2229,8 +2265,9 @@ export function cancelDebouncedChatSave() {
  * Visually removes all chat message elements.
  * @param {object} [options] Options
  * @param {boolean} [options.clearData=false] Optionally clear the chat array's contents.
+ * @param {() => boolean} [options.isCurrent] Whether the navigation still owns the chat.
  */
-export async function clearChat({ clearData = false } = {}) {
+export async function clearChat({ clearData = false, isCurrent } = {}) {
     cancelDebouncedChatSave();
     cancelDebouncedMetadataSave();
     closeMessageEditor();
@@ -2247,6 +2284,7 @@ export async function clearChat({ clearData = false } = {}) {
     } else { console.debug('saw no avatars'); }
 
     await saveItemizedPrompts(getCurrentChatId());
+    if (isCurrent && !isCurrent()) return;
     unloadItemizedPrompts();
 
     if (clearData) {
@@ -8951,11 +8989,7 @@ async function read_avatar_load(input) {
  * @returns {string} The URL for the thumbnail
  */
 export function getThumbnailUrl(type, file, t = false) {
-    if (typeof window.__TAURITAVERN_THUMBNAIL__ === 'function') {
-        return window.__TAURITAVERN_THUMBNAIL__(type, file, t);
-    }
-
-    return `/thumbnail?type=${type}&file=${encodeURIComponent(file)}${t ? `&t=${Date.now()}` : ''}`;
+    return buildThumbnailUrl(type, file, { useTimestamp: t });
 }
 
 /**
@@ -8965,6 +8999,7 @@ export function getThumbnailUrl(type, file, t = false) {
 export async function refreshCharacterAvatarImages(avatarKey) {
     const urls = new Set([
         getThumbnailUrl('avatar', avatarKey),
+        getListThumbnailUrl('avatar', avatarKey),
         `/characters/${encodeURIComponent(avatarKey)}`,
     ].map(url => new URL(url, window.location.href).href));
     const images = Array.from(document.images)
@@ -9000,7 +9035,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
 
         let this_avatar = default_avatar;
         if (entity.item.avatar !== undefined && entity.item.avatar != 'none') {
-            this_avatar = getThumbnailUrl('avatar', entity.item.avatar);
+            this_avatar = getListThumbnailUrl('avatar', entity.item.avatar);
         }
 
         avatarTemplate.attr('data-type', entity.type);
@@ -9023,7 +9058,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
             avatarTemplate.attr('title', `[Group] ${entity.item.name}`);
         } else if (entity.type === 'persona') {
             avatarTemplate.attr({ 'data-pid': id, 'data-chid': null });
-            avatarTemplate.find('img').attr('src', getThumbnailUrl('persona', entity.item.avatar));
+            avatarTemplate.find('img').attr('src', getListThumbnailUrl('persona', entity.item.avatar));
             avatarTemplate.attr('title', `[Persona] ${entity.item.name}\nFile: ${entity.item.avatar}`);
         }
 
@@ -12537,8 +12572,11 @@ export async function renameChat(oldFileName, newName) {
  */
 export async function closeCurrentChat() {
     if (is_send_press == false) {
+        const isCurrent = beginChatSelection('home');
         await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
-        await clearChat({ clearData: true });
+        if (!isCurrent()) return false;
+        await clearChat({ clearData: true, isCurrent });
+        if (!isCurrent()) return false;
         resetSelectedGroup();
         setCharacterId(undefined);
         setCharacterName('');
