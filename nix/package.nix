@@ -24,7 +24,7 @@
 
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "tauritavern";
-  version = "2.4.12";
+  version = "2.4.13";
 
   inherit src;
 

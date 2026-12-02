@@ -5,7 +5,7 @@ import { decodeEntry, encodeEntry } from './browser-format.js';
 
 const FRAME_BYTES = 48 * 1024;
 const DEVICE_STORAGE = new Set([
-    'tt:perf', 'tt:embeddedRuntimeProfile', 'tt:panelRuntimeProfile',
+    'tt:perf', 'tt:embeddedRuntimeProfile', 'tt:panelRuntimeProfile', 'tt:chatStoryShare',
 ]);
 
 function isPortableKey(key) {

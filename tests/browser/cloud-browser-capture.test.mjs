@@ -34,9 +34,10 @@ test('cloud captures detect direct localStorage edits, removals and account chan
     const value = 'x'.repeat(1024 * 1024);
     const readValue = async () => (await decodeEntry(new Blob(frames))).metadata.value;
     window.localStorage.setItem('extension-data', value);
+    window.localStorage.setItem('tt:chatStoryShare', '0.55');
     await storage.capture();
+    assert.equal(inventory.length, 1, 'the tablet column width stays on this device');
     const [id] = inventory;
-    assert.ok(id);
     assert.equal(await readValue(), value);
 
     streamed = 0;
