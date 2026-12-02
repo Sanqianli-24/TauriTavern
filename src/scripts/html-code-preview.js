@@ -8,6 +8,7 @@ const PREVIEW_RELOCATED_CLASS = 'mes-code-preview-relocated';
 const PREVIEW_ACTIVE_HOST_CLASS = 'mes-code-preview-host-active';
 const PREVIEW_PLACEHOLDER_CLASS = 'mes-code-preview-placeholder';
 const PREVIEW_PENDING_CLASS = 'mes-code-preview-pending';
+export const HTML_CODE_PREVIEW_SELECTOR = `.${PREVIEW_CONTAINER_CLASS}, .${PREVIEW_PENDING_CLASS}`;
 const PREVIEW_MESSAGE_TYPE = 'tauritavern_html_code_preview_height';
 const PREVIEW_HEIGHT_FALLBACK = 220;
 const LAST_MESSAGE_SELECTOR = '.mes.last_mes.swipes_visible, .mes.last_mes';

@@ -2,12 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { computeAccessibleDescription, computeAccessibleName } from 'dom-accessibility-api';
 import { applyV8RegexTasks } from '../../src/scripts/tauri/regex/v8-regex-worker.js';
+import { HOSTS } from '../helpers/host-identity.mjs';
 import { createBrowserRuntime } from './runtime.mjs';
 
-async function openRuntime(t) {
-    const runtime = await createBrowserRuntime();
+async function openRuntime(t, { identity, bounded = false } = {}) {
+    const runtime = await createBrowserRuntime({ identity });
     const { window, getModule, load, startHost } = runtime;
     t.after(() => window.happyDOM.close());
+    if (bounded) {
+        const invoke = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (command, ...args) => {
+            const result = await invoke(command, ...args);
+            return command === 'get_tauritavern_settings' ? { ...result, chat_virtualization_enabled: true } : result;
+        };
+    }
     // Run the real regex evaluator; only the worker transport is replaced.
     window.Worker = class {
         postMessage({ tasks }) {
@@ -21,7 +29,7 @@ async function openRuntime(t) {
     script.reloadMarkdownProcessor();
     getModule('scripts/chats.js').namespace.addDOMPurifyHooks();
     getModule('tauri/main/services/chat-surface/chat-virtualization-state.js').namespace
-        .initializeChatVirtualization({ chat_virtualization_enabled: false });
+        .initializeChatVirtualization({ chat_virtualization_enabled: bounded });
     const { power_user } = getModule('scripts/power-user.js').namespace;
     const { extension_settings } = getModule('scripts/extensions.js').namespace;
     const formatter = getModule('scripts/st-context.js').namespace.getContext().messageFormatter;
@@ -32,6 +40,75 @@ const message = (mes, extra = {}) => ({
     name: 'Alice', mes, is_user: false, is_system: false,
     send_date: '2026-01-01T12:00:00Z', extra,
 });
+
+for (const bounded of [false, true]) {
+    test(`tablet projects independent panels within their original reply (${bounded ? 'bounded' : 'static'} chat)`, async t => {
+        const { script, window } = await openRuntime(t, { identity: HOSTS.android, bounded });
+        const { document } = window;
+        // happy-dom supplies DOM and slotting, but does not compute layout.
+        const style = document.createElement('style');
+        style.textContent = '#chat, .mes_text { padding: 0px; } #chat { row-gap: 0px; } .mes { margin: 0px; }';
+        document.head.append(style);
+        const sizes = {
+            clientWidth: [['#chat', 920], ['.mes_text', 700]],
+            offsetWidth: [['#chat', 920], ['.mes', 780]],
+            offsetHeight: [['#chat', 600]],
+        };
+        for (const [property, measurements] of Object.entries(sizes)) {
+            const original = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, property);
+            Object.defineProperty(window.HTMLElement.prototype, property, {
+                ...original,
+                get() {
+                    return measurements.find(([selector]) => this.matches(selector))?.[1] ?? original.get.call(this);
+                },
+            });
+        }
+        const layout = async () => {
+            await new Promise(resolve => setImmediate(resolve));
+            await new Promise(resolve => window.requestAnimationFrame(resolve));
+            await new Promise(resolve => window.requestAnimationFrame(resolve));
+        };
+        const story = 'She drew the curtains.';
+        const prose = `${story}\n\n<details><summary>Earlier in the story</summary><p>She found the key.</p></details>\n\n\`\`\`text\nA code example\n\`\`\``;
+        const status = '<details><summary>角色状态</summary><dl><dt>体力</dt><dd>80</dd><dt>心情</dt><dd>平静</dd></dl></details>';
+        const reply = message(prose);
+        script.chat.push(reply, message(status));
+        await script.printMessages();
+        await layout();
+        const body = document.querySelector('#chat > .mes[mesid="0"] .mes_text');
+        assert.equal(body.shadowRoot, null);
+        assert.equal(document.querySelector('#chat > .mes[mesid="1"] .mes_text').shadowRoot, null);
+
+        const renderer = document.createElement('div');
+        renderer.className = 'TH-render';
+        renderer.innerHTML = '<div class="tt-runtime-ghost" style="height: 120px"></div>';
+        body.insertBefore(renderer, body.querySelector('details'));
+        body.insertAdjacentHTML('beforeend', status);
+        const source = [...body.childNodes];
+        const originalHtml = body.innerHTML;
+        await layout();
+
+        assert.ok(body.shadowRoot, 'the reply should split when a renderer and a status card arrive');
+        const [storySlot, frontendSlot] = body.shadowRoot.querySelectorAll('slot');
+        assert.deepEqual(Array.from(body.childNodes), source);
+        assert.equal(body.innerHTML, originalHtml);
+        assert.deepEqual(Array.from(frontendSlot.assignedElements()), [renderer, body.lastElementChild]);
+        assert.ok(storySlot.assignedElements().some(node => node.textContent.includes(story)));
+        assert.ok(storySlot.assignedElements().includes(body.querySelector('details')));
+        assert.ok(storySlot.assignedElements().includes(body.querySelector('pre')));
+
+        const nextText = `The scene continues.\n\n${status}`;
+        reply.mes = nextText;
+        script.updateMessageBlock(0, reply, { transient: true });
+        await layout();
+        assert.equal(body.closest('.mes').hasAttribute('data-tt-message-columns'), false);
+        assert.ok(storySlot.assignedElements().includes(body.querySelector('details')));
+        await script.finalizeMessageContent(0);
+        await layout();
+        assert.ok(frontendSlot.assignedElements().includes(body.querySelector('details')));
+        assert.equal(script.chat[0].mes, nextText);
+    });
+}
 
 test('sync and batch formatting produce the same sanitized HTML, including empty regex results', async t => {
     const { window, script, getModule, extension_settings, formatter } = await openRuntime(t);

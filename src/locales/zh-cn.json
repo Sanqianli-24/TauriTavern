@@ -943,6 +943,7 @@
     "User Message Blur Tint": "用户消息模糊色调",
     "AI Message Blur Tint": "AI 消息模糊色调",
     "Chat Width": "页面宽度",
+    "Resize chat columns": "调整正文与面板的宽度",
     "Width of the main chat window in % of screen width": "主聊天窗口的宽度为屏幕宽度的 %",
     "Font Scale": "字体比例",
     "Font size": "字号",

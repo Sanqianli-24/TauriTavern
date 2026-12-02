@@ -705,6 +705,7 @@
     "User Message Blur Tint": "使用者訊息模糊色調",
     "AI Message Blur Tint": "AI 訊息模糊色調",
     "Chat Width": "對話框寬度",
+    "Resize chat columns": "調整正文與面板的寬度",
     "Width of the main chat window in % of screen width": "主聊天視窗寬度佔螢幕寬度的百分比",
     "Font Scale": "字型比例",
     "Font size": "字型大小",

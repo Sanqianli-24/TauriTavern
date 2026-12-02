@@ -4,10 +4,7 @@ import {
     assertFrontendSourceHandoffEvent,
     markFrontendSourceHandoff,
 } from '../chat-surface/frontend-source-handoff.js';
-import { syncElementAttributes } from '../../../../scripts/tauri/message/mes-text-content.js';
-
-const JSR_WRAPPER_SELECTOR = '.TH-render';
-const LWB_WRAPPER_SELECTOR = '.xiaobaix-iframe-wrapper';
+import { JSR_FRONTEND_SELECTOR, LWB_FRONTEND_SELECTOR, syncElementAttributes } from '../../../../scripts/tauri/message/mes-text-content.js';
 
 // Mirrors LittleWhiteBox's code-block acceptance boundary.
 const LWB_EXTERNAL_URL_PATTERN = /^https?:\/\/[^\s]+$/i;
@@ -125,14 +122,14 @@ function getPreservedWrappers(mesText, frontendPres, frontendBlocks) {
             continue;
         }
 
-        const jsrWrapper = pre.closest(JSR_WRAPPER_SELECTOR);
+        const jsrWrapper = pre.closest(JSR_FRONTEND_SELECTOR);
         if (jsrWrapper instanceof HTMLElement && mesText.contains(jsrWrapper) && isPreservableRuntimeHost(jsrWrapper)) {
             preserved.push({ kind: 'jsr', index, wrapper: jsrWrapper });
             continue;
         }
 
         const prev = pre.previousElementSibling;
-        if (prev instanceof HTMLElement && prev.matches(LWB_WRAPPER_SELECTOR) && isPreservableRuntimeHost(prev)) {
+        if (prev instanceof HTMLElement && prev.matches(LWB_FRONTEND_SELECTOR) && isPreservableRuntimeHost(prev)) {
             const xbHash = String(pre.dataset.xbHash || '').trim() || djb2(frontendBlocks[index] || '');
             preserved.push({ kind: 'lwb', index, wrapper: prev, xbHash });
         }
@@ -161,7 +158,7 @@ function finalizeLittleWhiteBoxPre(pre, xbHash) {
 
 /** @param {HTMLElement} mesText */
 export function holdsEmbeddedRuntimeWrappers(mesText) {
-    return mesText.querySelector(`${JSR_WRAPPER_SELECTOR}, ${LWB_WRAPPER_SELECTOR}`) !== null;
+    return mesText.querySelector(`${JSR_FRONTEND_SELECTOR}, ${LWB_FRONTEND_SELECTOR}`) !== null;
 }
 
 /**

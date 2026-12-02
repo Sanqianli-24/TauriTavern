@@ -1,5 +1,6 @@
 // @ts-check
 
+import { JSR_FRONTEND_SELECTOR } from '../../../../scripts/tauri/message/mes-text-content.js';
 import { fnv1a32 } from '../../kernel/hash-utils.js';
 import { EmbeddedRuntimeKind } from '../../services/embedded-runtime/runtime-kinds.js';
 import { installDomEmbeddedRuntimeAdapter } from './dom-runtime-adapter.js';
@@ -9,8 +10,6 @@ import { createManagedIframeSlot } from './managed-iframe-slot.js';
  * @typedef {import('../../services/embedded-runtime/embedded-runtime-manager.js').createEmbeddedRuntimeManager} createEmbeddedRuntimeManager
  * @typedef {ReturnType<createEmbeddedRuntimeManager>} EmbeddedRuntimeManager
  */
-
-const TH_RENDER_SELECTOR = '.TH-render';
 
 /**
  * @param {HTMLElement} wrapper
@@ -59,7 +58,7 @@ function getWrapperIndexInMessage(wrapper) {
     if (!message) {
         return null;
     }
-    const wrappers = Array.from(message.querySelectorAll(TH_RENDER_SELECTOR));
+    const wrappers = Array.from(message.querySelectorAll(JSR_FRONTEND_SELECTOR));
     const index = wrappers.indexOf(wrapper);
     return index >= 0 ? index : null;
 }
@@ -126,7 +125,7 @@ function registerWrapper(manager, wrapper) {
 
 export function createJsSlashRunnerRuntimeAdapter() {
     return Object.freeze({
-        hostSelector: TH_RENDER_SELECTOR,
+        hostSelector: JSR_FRONTEND_SELECTOR,
         registerHost: registerWrapper,
     });
 }

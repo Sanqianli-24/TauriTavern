@@ -243,6 +243,10 @@ body:not(.movingUI, .waifuMode) #chat > :is(.welcomePanel, .mes) {
     margin-inline: auto;
 }
 
+body:not(.movingUI, .waifuMode) #chat > .mes[data-tt-message-columns] {
+    width: 100%;
+}
+
 body:not(.bubblechat, .documentstyle, .waifuMode) #chat > .mes:not(.smallSysMes, .mes-code-preview-host-active) {
     padding: 17px var(--tt-gutter) 12px;
     border-bottom: 1px solid var(--tt-edge);

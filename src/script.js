@@ -24,6 +24,7 @@ import {
 } from './scripts/tauri/message/mes-text-write.js';
 import { createBlockContent } from './scripts/tauri/message/block-content.js';
 import { splitMessageBlocks } from './scripts/tauri/message/message-blocks.js';
+import { installChatMessageColumns } from './scripts/tauri/message/message-columns.js';
 import { getCodeHighlightCoordinator } from './scripts/tauri/perf/code-highlight-coordinator.js';
 import { assertRequiredChatSurfaceParticipants } from './tauri/main/services/chat-surface/capability-gate.js';
 import { installChatSurfaceRuntime } from './tauri/main/services/chat-surface/install.js';
@@ -744,6 +745,8 @@ registerHtmlCodePreviewParticipant({
     isSuppressed: () => isCodeRenderDelegatedToThirdPartyRenderer(),
     shouldReplaceLastMessageByDefault: () => extension_settings.code_render?.replace_last_message_by_default === true,
 });
+
+installChatMessageColumns(chatElement[0], () => t`Resize chat columns`);
 
 const chatSurface = installChatSurfaceRuntime({
     root: /** @type {HTMLElement} */ (chatElement[0]),

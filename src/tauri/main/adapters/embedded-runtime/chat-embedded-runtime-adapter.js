@@ -1,5 +1,6 @@
 // @ts-check
 
+import { JSR_FRONTEND_SELECTOR } from '../../../../scripts/tauri/message/mes-text-content.js';
 import { eventSource, event_types } from '../../../../scripts/events.js';
 import { scanForHosts, unregisterSlotsInSubtree } from './dom-runtime-adapter.js';
 import { createJsSlashRunnerRuntimeAdapter } from './js-slash-runner-runtime-adapter.js';
@@ -14,7 +15,6 @@ import { parkManagedIframe } from './managed-iframe-parking-lot.js';
 const PLACEHOLDER_SELECTOR = '.tt-runtime-placeholder';
 const GHOST_SELECTOR = '.tt-runtime-ghost';
 const SLOT_ID_SELECTOR = '[data-tt-runtime-slot-id]';
-const TH_RENDER_SELECTOR = '.TH-render';
 const HIDDEN_CLASS = 'hidden!';
 
 /**
@@ -35,7 +35,7 @@ function toMessageId(value) {
  * @param {HTMLElement} host
  */
 function isOrphanedThRender(host) {
-    if (!host.matches(TH_RENDER_SELECTOR)) {
+    if (!host.matches(JSR_FRONTEND_SELECTOR)) {
         return false;
     }
     if (host.querySelector('iframe')) {
