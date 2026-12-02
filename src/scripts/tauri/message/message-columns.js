@@ -17,12 +17,16 @@ const VIEW = `<style>
         grid-template-columns:
             clamp(${STORY_MIN}px, calc((100% - ${DIVIDER_WIDTH}px) * var(--tt-chat-story-share)), calc(100% - ${FRONTENDS_MIN + DIVIDER_WIDTH}px))
             ${DIVIDER_WIDTH}px minmax(${FRONTENDS_MIN}px, 1fr);
-        align-items: start;
     }
     .layout[data-split] > :is(.story, .frontends) {
         display: block;
         min-width: 0;
-        overflow-x: auto;
+        max-block-size: calc(var(--tt-chat-viewport-height, var(--doc-height)) * 0.8);
+        overflow: auto;
+    }
+    .layout[data-split] slot { display: flow-root; }
+    .layout[data-split][data-overflow] > :is(.story, .frontends) {
+        overscroll-behavior-y: contain;
     }
     .divider {
         position: relative;
@@ -89,6 +93,8 @@ export function createMessageColumnsParticipant(root, getDividerLabel) {
     const observed = new Set();
     const pending = new Set();
     const lastWidths = new WeakMap();
+    const columnViews = new WeakMap();
+    let viewportHeight = 0;
     let layoutFrame = 0;
     let shareFrame = 0;
     let drag = null;
@@ -190,7 +196,13 @@ export function createMessageColumnsParticipant(root, getDividerLabel) {
             event.preventDefault();
             saveShare(clampShare(next, bounds));
         });
-        return { layout, divider, story: shadow.querySelector('.story slot'), panels: shadow.querySelector('.frontends slot') };
+        const view = { layout, divider, story: shadow.querySelector('.story slot'), panels: shadow.querySelector('.frontends slot') };
+        // Watch both the capped row and the natural content, including late iframe height reports.
+        for (const target of [layout, view.story, view.panels]) {
+            columnViews.set(target, view);
+            resizeObserver.observe(target);
+        }
+        return view;
     }
 
     function render(row, width) {
@@ -237,14 +249,34 @@ export function createMessageColumnsParticipant(root, getDividerLabel) {
     }
 
     const resizeObserver = new ResizeObserver(entries => {
+        const views = new Set();
         for (const { target, contentRect } of entries) {
-            const { width } = contentRect;
+            const view = columnViews.get(target);
+            if (view) {
+                views.add(view);
+                continue;
+            }
+            const { width, height } = contentRect;
+            if (target === root && height !== viewportHeight) {
+                viewportHeight = height;
+                root.style.setProperty('--tt-chat-viewport-height', `${height}px`);
+            }
             if (lastWidths.get(target) === width) continue;
             lastWidths.set(target, width);
             if (target === root) {
                 for (const row of observed) schedule(row);
             } else if (rows.has(target)) {
                 schedule(rows.get(target));
+            }
+        }
+        for (const { layout, story, panels } of views) {
+            const split = layout.hasAttribute('data-split');
+            const panes = [story.parentElement, panels.parentElement];
+            const overflowing = panes.filter(pane => split && pane.scrollHeight > pane.clientHeight);
+            layout.toggleAttribute('data-overflow', overflowing.length > 0);
+            for (const pane of panes) {
+                if (overflowing.includes(pane)) pane.tabIndex = 0;
+                else pane.removeAttribute('tabindex');
             }
         }
     });
@@ -282,6 +314,12 @@ export function createMessageColumnsParticipant(root, getDividerLabel) {
                 cancelDrag(row);
                 pending.delete(row);
                 if (observed.delete(row)) resizeObserver.unobserve(content);
+                if (row.view) {
+                    for (const target of [row.view.layout, row.view.story, row.view.panels]) {
+                        resizeObserver.unobserve(target);
+                        columnViews.delete(target);
+                    }
+                }
                 lastWidths.delete(content);
                 rows.delete(content);
             };
