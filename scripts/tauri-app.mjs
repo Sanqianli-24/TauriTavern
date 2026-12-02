@@ -33,6 +33,10 @@ if (args[0] === "--") {
 
 if (args[0] === "--prepare-frontend") {
     args.shift();
+    if (args[0] === "android" && ["dev", "build"].includes(args[1]) && env.TAURITAVERN_UPDATE_REPOSITORY !== undefined) {
+        const { prepareAndroidExtensions } = await import("./prepare-android-extensions.mjs");
+        await prepareAndroidExtensions();
+    }
     const isDev = args[0] === "dev"
         || (["android", "ios", "ohos"].includes(args[0]) && args[1] === "dev");
     if (!isDev) {

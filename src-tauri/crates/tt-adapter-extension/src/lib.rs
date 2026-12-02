@@ -1,3 +1,3 @@
 mod repositories;
 
-pub use repositories::FileExtensionRepository;
+pub use repositories::{FileExtensionRepository, PreinstalledExtension};

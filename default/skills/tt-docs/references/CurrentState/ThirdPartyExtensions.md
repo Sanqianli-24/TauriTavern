@@ -31,7 +31,7 @@
 
 补充约束：
 
-- discovery 只返回扩展名称与类型，跳过没有 `manifest.json` 的第三方目录；Git/source 信息由版本查询和管理操作按需读取。
+- discovery 返回扩展名称与类型，预装副本另带 `preinstalled: true`。没有 `manifest.json` 的第三方目录会被跳过。Git/source 信息由版本查询和管理操作按需读取。
 - 前端读取原始 `manifest.json`，只将成功加载的 JSON object 发布到可用扩展列表；失败会报告并隔离，不阻断其他扩展。各入口共同消费该列表，启用与激活仍由原有机制处理。
 - install/update/switch 的 candidate preflight 仍要求根 `manifest.json` 存在、是普通文件且为 JSON object；`display_name` / `version` / `author` 仅作为安装结果展示元数据提取，缺失或非字符串值不影响候选合法性。
 
@@ -63,6 +63,10 @@
 candidate preflight 会在删除活动 payload 之前验证完整 tree：portable UTF-8 path、大小写/NFC collision、file/directory shape、ODB object header kind、根 `manifest.json` 的 JSON object 结构。checkout 不执行 external filter/LFS/submodule；symlink 以普通文件物化，gitlink 只生成空目录占位。
 
 install/update/switch/delete/move 与 LAN/TT Sync 的本地写操作共享一个 application-layer fail-fast permit；busy 映射为 409。discovery/version/branches 是只读操作，不占 permit。update 前端不会再用 AbortSignal 假取消已经进入 Rust 的磁盘写操作。
+
+个人安卓本地版在 APK 中携带[锁定的第三方扩展](../../scripts/android-preinstalled-extensions.json)。首次使用数据目录时，宿主在 settings 和扩展管理可用前，从包内 Git pack 用同一套候选校验、工作树物化和原子移入流程安装本地副本。同名的已有安装优先。每项扩展的预装记录独立于目录，因此之后的卸载会保留。新装扩展中仅酒馆助手默认启用。已有小白 X 承担代码块渲染时，新增的酒馆助手先停用。
+
+预装副本使用常规更新、切换分支和卸载入口。启动自动更新和每日通知跳过这些副本。个人版 APK 与 Release 的源码包保留各扩展原有许可证。包含由 biex 创作的 LittleWhiteBox。
 
 ### 2.3 前端资源加载
 

@@ -6,6 +6,7 @@ use tt_domain::errors::DomainError;
 use tt_domain::models::extension::{Extension, ExtensionType};
 
 use super::FileExtensionRepository;
+use super::preinstalled::PREINSTALLED_MARKER;
 
 pub(super) async fn discover_extensions(
     repository: &FileExtensionRepository,
@@ -15,6 +16,7 @@ pub(super) async fn discover_extensions(
         .map(|name| Extension {
             name: (*name).to_string(),
             extension_type: ExtensionType::System,
+            preinstalled: false,
         })
         .collect::<Vec<_>>();
 
@@ -68,9 +70,15 @@ async fn discover_directory(
             continue;
         }
 
+        let preinstalled = match fs::try_exists(path.join(PREINSTALLED_MARKER)).await {
+            Ok(found) => found,
+            Err(error) if error.kind() == io::ErrorKind::NotADirectory => false,
+            Err(error) => return Err(error),
+        };
         extensions.push(Extension {
             name,
             extension_type: extension_type.clone(),
+            preinstalled,
         });
     }
 

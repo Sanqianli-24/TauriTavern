@@ -18,6 +18,9 @@ pub struct Extension {
     pub name: String,
     /// Type of the extension
     pub extension_type: ExtensionType,
+    /// A copy installed from the application package and updated on user request.
+    #[serde(default)]
+    pub preinstalled: bool,
 }
 
 /// Extension version information

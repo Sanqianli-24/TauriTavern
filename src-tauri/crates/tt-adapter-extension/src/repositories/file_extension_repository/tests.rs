@@ -10,9 +10,9 @@ use tt_domain::errors::DomainError;
 use tt_domain::models::extension::ExtensionType;
 use tt_ports::repositories::extension_repository::ExtensionRepository;
 
-use super::FileExtensionRepository;
 use super::git_test_server::GitTestServer;
 use super::git_worktree::{ManagedRef, configure_branch_switch, read_managed_state};
+use super::{FileExtensionRepository, PreinstalledExtension};
 
 const TEST_USER_AGENT: &str = "TauriTavern/test";
 
@@ -66,6 +66,132 @@ fn central_source_metadata() -> serde_json::Value {
 
 fn test_http_clients() -> Arc<HttpClientPool> {
     Arc::new(HttpClientPool::new(TEST_USER_AGENT))
+}
+
+#[tokio::test]
+async fn preinstalled_snapshot_uses_normal_updates_and_respects_removal() {
+    let (root, local, global, sources) = setup_paths().await;
+    let receipts = root.join("_tauritavern/preinstalled-extensions");
+    let origin_root = root.join("git-origin");
+    let mut server = GitTestServer::start(origin_root.clone());
+    let commit = server.write_main("1.0.0").to_string();
+    let origin = origin_root.join("repo.git");
+    let repack = std::process::Command::new("git")
+        .arg("--git-dir")
+        .arg(&origin)
+        .args(["repack", "-ad"])
+        .output()
+        .unwrap();
+    assert!(repack.status.success(), "{:?}", repack.stderr);
+    let mut files = fs::read_dir(origin.join("objects/pack")).await.unwrap();
+    let pack = loop {
+        let file = files.next_entry().await.unwrap().expect("Git object pack");
+        if file
+            .path()
+            .extension()
+            .is_some_and(|extension| extension == "pack")
+        {
+            break file.path();
+        }
+    };
+    let extension = PreinstalledExtension {
+        folder: "repo",
+        previous_folder: None,
+        remote_url: Box::leak(server.remote_url().into_boxed_str()),
+        branch: "main",
+        commit: Box::leak(commit.into_boxed_str()),
+        enabled_by_default: true,
+        pack_name: Box::leak(
+            pack.file_stem()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned()
+                .into_boxed_str(),
+        ),
+        pack: Box::leak(fs::read(&pack).await.unwrap().into_boxed_slice()),
+        index: Box::leak(
+            fs::read(pack.with_extension("idx"))
+                .await
+                .unwrap()
+                .into_boxed_slice(),
+        ),
+        shallow: b"",
+    };
+    let bundled = Box::leak(Box::new([
+        extension,
+        PreinstalledExtension {
+            folder: "present",
+            ..extension
+        },
+    ]));
+    let existing = global.join("PRESENT");
+    fs::create_dir(&existing).await.unwrap();
+    fs::write(existing.join("manifest.json"), br#"{"version":"9.0.0"}"#)
+        .await
+        .unwrap();
+    let repository =
+        FileExtensionRepository::new(local.clone(), global, sources, test_http_clients());
+
+    let candidates = repository
+        .preinstall_candidates(&receipts, bundled)
+        .await
+        .unwrap();
+    assert_eq!(
+        candidates
+            .iter()
+            .map(|entry| entry.folder)
+            .collect::<Vec<_>>(),
+        ["repo"]
+    );
+    repository
+        .preinstall_extension(&receipts, candidates[0])
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(local.join("repo/payload.txt"))
+            .await
+            .unwrap(),
+        "payload-1.0.0"
+    );
+    assert_eq!(
+        fs::read_to_string(existing.join("manifest.json"))
+            .await
+            .unwrap(),
+        r#"{"version":"9.0.0"}"#
+    );
+    let discovered = repository.discover_extensions().await.unwrap();
+    assert!(
+        discovered
+            .iter()
+            .any(|entry| entry.name == "third-party/repo" && entry.preinstalled)
+    );
+    assert!(
+        discovered
+            .iter()
+            .any(|entry| entry.name == "third-party/PRESENT" && !entry.preinstalled)
+    );
+
+    let update = server.write_main("2.0.0").to_string();
+    let updated = repository.update_extension("repo", false).await.unwrap();
+    assert_eq!(updated.short_commit_hash, update[..7]);
+    assert_eq!(
+        fs::read_to_string(local.join("repo/payload.txt"))
+            .await
+            .unwrap(),
+        "payload-2.0.0"
+    );
+    repository.delete_extension("repo", false).await.unwrap();
+    repository.delete_extension("PRESENT", true).await.unwrap();
+    assert!(
+        repository
+            .preinstall_candidates(&receipts, bundled)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!local.join("repo").exists());
+    fs::remove_dir_all(root).await.unwrap();
 }
 
 #[tokio::test]

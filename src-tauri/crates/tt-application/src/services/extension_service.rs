@@ -5,9 +5,66 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tt_domain::models::extension::{
     Extension, ExtensionBranch, ExtensionInstallResult, ExtensionUpdateResult, ExtensionVersion,
 };
+use tt_domain::models::settings::UserSettings;
 use tt_ports::repositories::extension_repository::ExtensionRepository;
 
 use crate::errors::ApplicationError;
+
+/// Apply defaults only to additions. A pre-existing renderer keeps ownership of the chat.
+pub fn apply_preinstalled_defaults<'a>(
+    settings: &mut UserSettings,
+    installed: &[Extension],
+    new_extensions: impl IntoIterator<Item = (&'a str, bool)>,
+) -> Result<bool, ApplicationError> {
+    use serde_json::{Value, json};
+
+    let fields = settings.data.as_object_mut().ok_or_else(|| {
+        ApplicationError::ValidationError("User settings must be an object".into())
+    })?;
+    let extensions = fields.entry("extension_settings").or_insert(Value::Null);
+    if extensions.is_null() {
+        *extensions = json!({});
+    }
+    let extensions = extensions.as_object_mut().ok_or_else(|| {
+        ApplicationError::ValidationError("extension_settings must be an object".into())
+    })?;
+    let white_box = extensions.get("LittleWhiteBox");
+    let white_box_renders = white_box.and_then(|options| options["enabled"].as_bool())
+        != Some(false)
+        && white_box.and_then(|options| options["renderEnabled"].as_bool()) != Some(false);
+    let disabled = extensions
+        .entry("disabledExtensions")
+        .or_insert_with(|| json!([]));
+    let disabled = disabled.as_array_mut().ok_or_else(|| {
+        ApplicationError::ValidationError("disabledExtensions must be an array".into())
+    })?;
+    let white_box_active = white_box_renders
+        && installed.iter().any(|extension| {
+            extension
+                .name
+                .eq_ignore_ascii_case("third-party/LittleWhiteBox")
+                && !disabled
+                    .iter()
+                    .any(|name| name.as_str() == Some(&extension.name))
+        });
+
+    let previous_count = disabled.len();
+    for (folder, enabled) in new_extensions {
+        let name = format!("third-party/{folder}");
+        let previously_disabled = disabled
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|value| value.eq_ignore_ascii_case(&name));
+        let renderer_conflict = folder == "JS-Slash-Runner" && white_box_active;
+        if enabled && !previously_disabled && !renderer_conflict {
+            continue;
+        }
+        if !disabled.iter().any(|value| value.as_str() == Some(&name)) {
+            disabled.push(Value::String(name));
+        }
+    }
+    Ok(previous_count != disabled.len())
+}
 
 /// Application boundary for extension operations.
 pub struct ExtensionService {
@@ -151,6 +208,40 @@ mod tests {
     use tt_domain::errors::DomainError;
 
     use super::*;
+
+    #[test]
+    fn preinstalled_defaults_keep_an_existing_code_renderer_and_user_choices() {
+        let installed = [Extension {
+            name: "third-party/littlewhitebox".into(),
+            extension_type: tt_domain::models::extension::ExtensionType::Local,
+            preinstalled: false,
+        }];
+        let new = [("JS-Slash-Runner", true), ("ST-Prompt-Template", false)];
+        let mut fresh = UserSettings::default();
+        assert!(apply_preinstalled_defaults(&mut fresh, &[], new).unwrap());
+        assert_eq!(
+            fresh.data["extension_settings"]["disabledExtensions"],
+            serde_json::json!(["third-party/ST-Prompt-Template"])
+        );
+
+        let mut upgraded = UserSettings {
+            data: serde_json::json!({"extension_settings": {
+                "disabledExtensions": ["tts"],
+                "LittleWhiteBox": {"renderEnabled": true},
+                "other_extension": {"chosen": 3}
+            }}),
+        };
+        assert!(apply_preinstalled_defaults(&mut upgraded, &installed, new).unwrap());
+        assert_eq!(
+            upgraded.data["extension_settings"],
+            serde_json::json!({
+                "disabledExtensions": ["tts", "third-party/JS-Slash-Runner", "third-party/ST-Prompt-Template"],
+                "LittleWhiteBox": {"renderEnabled": true},
+                "other_extension": {"chosen": 3}
+            })
+        );
+        assert!(!apply_preinstalled_defaults(&mut upgraded, &installed, new).unwrap());
+    }
 
     struct ReadOnlyRepository;
 

@@ -34,6 +34,7 @@ export let extensionNames = [];
  * @type {Record<string, string>}
  */
 export let extensionTypes = {};
+let preinstalledExtensions = new Set();
 
 /**
  * A list of active modules provided by the Extras API.
@@ -371,6 +372,7 @@ export function startOfflineExtensionsDiscovery({ forceRefresh = false } = {}) {
         const availableExtensions = extensions.filter(x => Object.hasOwn(nextManifests, x.name));
         extensionNames = availableExtensions.map(x => x.name);
         extensionTypes = Object.fromEntries(availableExtensions.map(x => [x.name, x.type]));
+        preinstalledExtensions = new Set(availableExtensions.filter(x => x.preinstalled === true).map(x => x.name));
         manifests = nextManifests;
         return availableExtensions;
     })();
@@ -399,7 +401,7 @@ async function prepareOfflineExtensionsActivation({
         await startOfflineExtensionsDiscovery({ forceRefresh });
 
         if (versionChanged && enableAutoUpdate) {
-            await autoUpdateExtensions(false);
+            await autoUpdateExtensions(false, { automatic: true });
         }
 
         await uiReady;
@@ -2067,7 +2069,7 @@ async function checkForExtensionUpdates(force) {
             continue;
         }
 
-        if (manifest.auto_update && id.startsWith('third-party')) {
+        if (manifest.auto_update && id.startsWith('third-party') && (force || !preinstalledExtensions.has(id))) {
             const promise = enqueueVersionCheck(async () => {
                 try {
                     const data = await getExtensionVersion(id.replace('third-party', ''));
@@ -2095,31 +2097,25 @@ async function checkForExtensionUpdates(force) {
 /**
  * Updates all enabled 3rd-party extensions that have auto-update enabled.
  * @param {boolean} forceAll Include disabled and not auto-updating
+ * @param {{automatic?: boolean}} options Skip preinstalled copies at startup
  * @returns {Promise<void>}
  */
-async function autoUpdateExtensions(forceAll) {
-    if (!Object.values(manifests).some(x => x.auto_update)) {
+async function autoUpdateExtensions(forceAll, { automatic = false } = {}) {
+    const isCurrentUserAdmin = isAdmin();
+    const candidates = Object.entries(manifests).filter(([id, manifest]) =>
+        id.startsWith('third-party')
+        && (!automatic || !preinstalledExtensions.has(id))
+        && (isCurrentUserAdmin || getExtensionType(id) !== 'global')
+        && (forceAll || (manifest.auto_update && !extension_settings.disabledExtensions.includes(id))));
+    if (candidates.length === 0) {
         return;
     }
 
     const banner = toastr.info(t`Auto-updating extensions. This may take several minutes.`, t`Please wait...`, { timeOut: 10000, extendedTimeOut: 10000 });
-    const isCurrentUserAdmin = isAdmin();
     try {
-        for (const [id, manifest] of Object.entries(manifests)) {
-            const isDisabled = extension_settings.disabledExtensions.includes(id);
-            if (!forceAll && isDisabled) {
-                console.debug(`Skipping extension: ${manifest.display_name} (${id}) for non-admin user`);
-                continue;
-            }
-            const isGlobal = getExtensionType(id) === 'global';
-            if (isGlobal && !isCurrentUserAdmin) {
-                console.debug(`Skipping global extension: ${manifest.display_name} (${id}) for non-admin user`);
-                continue;
-            }
-            if ((forceAll || manifest.auto_update) && id.startsWith('third-party')) {
-                console.debug(`Auto-updating 3rd-party extension: ${manifest.display_name} (${id})`);
-                await updateExtension(id.replace('third-party', ''), true);
-            }
+        for (const [id, manifest] of candidates) {
+            console.debug(`Updating 3rd-party extension: ${manifest.display_name} (${id})`);
+            await updateExtension(id.replace('third-party', ''), true);
         }
     } finally {
         toastr.clear(banner);

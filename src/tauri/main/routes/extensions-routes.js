@@ -9,6 +9,7 @@ export function registerExtensionRoutes(router, context, { jsonResponse }) {
         const mapped = extensions.map((extension) => ({
             name: extension.name,
             type: String(extension.extension_type || 'local').toLowerCase(),
+            ...(extension.preinstalled ? { preinstalled: true } : {}),
         }));
 
         return jsonResponse(mapped);

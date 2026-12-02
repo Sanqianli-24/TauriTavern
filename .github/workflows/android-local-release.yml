@@ -152,6 +152,8 @@ jobs:
             exit 1
           }
           cp "$apk" "$RUNNER_TEMP/NexusTavern-${RELEASE_TAG#v}-android-arm64.apk"
+          node scripts/prepare-android-extensions.mjs --sources \
+            "$RUNNER_TEMP/NexusTavern-${RELEASE_TAG#v}-extension-sources.zip"
 
       - name: Publish the update
         env:
@@ -160,6 +162,7 @@ jobs:
         run: |
           set -euo pipefail
           apk="$RUNNER_TEMP/NexusTavern-${RELEASE_TAG#v}-android-arm64.apk"
+          sources="$RUNNER_TEMP/NexusTavern-${RELEASE_TAG#v}-extension-sources.zip"
           title="NexusTavern $RELEASE_TAG"
           releases=$(gh release list --limit 100 --json tagName,isLatest,isDraft)
           latest=$(jq -r '.[] | select(.isLatest) | .tagName' <<< "$releases")
@@ -172,15 +175,16 @@ jobs:
             '.[] | select(.tagName == $tag) | if .isDraft then "draft" else "published" end' <<< "$releases")
           case "$state" in
             draft)
-              gh release upload "$RELEASE_TAG" "$apk" --clobber
+              gh release upload "$RELEASE_TAG" "$apk" "$sources" --clobber
               gh release edit "$RELEASE_TAG" --title "$title" --draft=false --latest
               ;;
             published)
               [[ "$latest" == "$RELEASE_TAG" ]]
               gh release view "$RELEASE_TAG" --json assets |
-                jq -e --arg apk "$(basename "$apk")" 'any(.assets[]; .name == $apk)' > /dev/null
+                jq -e --arg apk "$(basename "$apk")" --arg sources "$(basename "$sources")" \
+                  'any(.assets[]; .name == $apk) and any(.assets[]; .name == $sources)' > /dev/null
               ;;
             "")
-              gh release create "$RELEASE_TAG" "$apk" --title "$title" --verify-tag --generate-notes --latest
+              gh release create "$RELEASE_TAG" "$apk" "$sources" --title "$title" --verify-tag --generate-notes --latest
               ;;
           esac

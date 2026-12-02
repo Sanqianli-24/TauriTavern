@@ -18,6 +18,7 @@ mod git_remote;
 mod git_worktree;
 mod install;
 mod move_op;
+mod preinstalled;
 mod source_store;
 mod switch;
 mod update;
@@ -29,6 +30,7 @@ mod git_test_server;
 mod tests;
 
 use self::source_store::{ExtensionSourceStore, ExtensionStoreScope};
+pub use preinstalled::PreinstalledExtension;
 
 pub struct FileExtensionRepository {
     user_extensions_dir: PathBuf,

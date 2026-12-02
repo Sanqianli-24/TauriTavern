@@ -1,0 +1,67 @@
+[
+    {
+        "folder": "JS-Slash-Runner",
+        "repository": "N0VI028/JS-Slash-Runner",
+        "branch": "main",
+        "commit": "0b69cb9518bc14048867eb5320b2bfd51a175080",
+        "license": "LICENSE",
+        "enabledByDefault": true
+    },
+    {
+        "folder": "LittleWhiteBox",
+        "repository": "RT15548/LittleWhiteBox",
+        "branch": "main",
+        "commit": "6057e885119870cb7a7704ed10c3316d68635552",
+        "license": "docs/LICENSE.md"
+    },
+    {
+        "folder": "ST-Prompt-Template",
+        "repository": "zonde306/ST-Prompt-Template",
+        "branch": "main",
+        "commit": "49bc7edb87fa41f2283d5eec31c91a73ce9338dd",
+        "license": "LICENSE"
+    },
+    {
+        "folder": "Extension-QuickPersona",
+        "repository": "SillyTavern/Extension-QuickPersona",
+        "branch": "main",
+        "commit": "5509fb6bee903c833683cb860fbf437d4479b1cb",
+        "license": "LICENSE"
+    },
+    {
+        "folder": "SillyTavern-WorldInfoInfo",
+        "repository": "aikohanasaki/SillyTavern-WorldInfoInfo",
+        "branch": "master",
+        "commit": "13f53e0ccfe5e05d695caffb1f7a96de2eecd5a7",
+        "license": "LICENSE"
+    },
+    {
+        "folder": "Extension-PromptInspector",
+        "repository": "SillyTavern/Extension-PromptInspector",
+        "branch": "main",
+        "commit": "97a9fd90afbc156db27478e9097b143dc27b9c7a",
+        "license": "LICENSE"
+    },
+    {
+        "folder": "Extension-GroupGreetings",
+        "repository": "SillyTavern/Extension-GroupGreetings",
+        "branch": "main",
+        "commit": "52e74dd35dd6f1cfe7dbd9ce3b8b6c4a2ac1fba1",
+        "license": "LICENSE"
+    },
+    {
+        "folder": "SillyTavern-MessageSummarize",
+        "repository": "qvink/SillyTavern-MessageSummarize",
+        "branch": "master",
+        "commit": "1b591b1e6f2cf3630bac38c2b7f2eaacf1ff23d6",
+        "license": "LICENSE",
+        "previousFolder": "qvink_memory"
+    },
+    {
+        "folder": "Extension-Objective",
+        "repository": "SillyTavern/Extension-Objective",
+        "branch": "main",
+        "commit": "c04a263e2007231f13b8f17d4adcb1aa2a5b75f8",
+        "license": "LICENSE"
+    }
+]

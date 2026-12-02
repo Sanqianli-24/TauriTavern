@@ -86,6 +86,9 @@ use tt_ports::repositories::workspace_repository::WorkspaceRepository;
 use tt_ports::repositories::world_info_repository::WorldInfoRepository;
 use tt_ports::settings::ChatBackupRuntime;
 
+#[cfg(android_local)]
+mod preinstalled_extensions;
+
 pub(in crate::app::composition) struct AppRepositories {
     pub(in crate::app::composition) character_repository: Arc<dyn CharacterRepository>,
     pub(in crate::app::composition) chat_repository: Arc<dyn ChatRepository>,
@@ -241,13 +244,20 @@ pub(super) async fn build(
         default_user_dir.join("characters"),
     ));
 
-    let extension_repository: Arc<dyn ExtensionRepository> =
-        Arc::new(FileExtensionRepository::new(
-            default_user_dir.join("extensions"),
-            data_directory.global_extensions().to_path_buf(),
-            data_directory.extension_sources().to_path_buf(),
-            http_client_pool.clone(),
-        ));
+    let extension_repository = FileExtensionRepository::new(
+        default_user_dir.join("extensions"),
+        data_directory.global_extensions().to_path_buf(),
+        data_directory.extension_sources().to_path_buf(),
+        http_client_pool.clone(),
+    );
+    #[cfg(android_local)]
+    preinstalled_extensions::initialize(
+        &extension_repository,
+        settings_repository.as_ref(),
+        &data_root,
+    )
+    .await?;
+    let extension_repository: Arc<dyn ExtensionRepository> = Arc::new(extension_repository);
 
     let extension_store_repository = Arc::new(FileExtensionStoreRepository::new(
         data_root.join("_tauritavern").join("extension-store"),

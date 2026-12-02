@@ -90,20 +90,7 @@ fn install_embedded(
     http_clients: &tt_adapter_http::HttpClientPool,
 ) -> Result<ExtensionInstallResult, DomainError> {
     let staged = stage_embedded(staging_dir, remote_url, requested_reference, http_clients)?;
-
-    fs::rename(staging_dir, extension_path).map_err(|error| {
-        if extension_path.exists() {
-            DomainError::Conflict(format!(
-                "Extension already exists at '{}'",
-                extension_path.display()
-            ))
-        } else {
-            DomainError::InternalError(format!(
-                "Failed to finalize extension installation into '{}': {error}",
-                extension_path.display()
-            ))
-        }
-    })?;
+    publish_staged_install(staging_dir, extension_path)?;
 
     tracing::info!(
         "Extension installed: {} v{} by {} ({})",
@@ -118,6 +105,25 @@ fn install_embedded(
         display_name: staged.manifest.display_name,
         extension_path: extension_path.to_string_lossy().to_string(),
         folder_name: folder_name.to_string(),
+    })
+}
+
+pub(super) fn publish_staged_install(
+    staging_dir: &Path,
+    extension_path: &Path,
+) -> Result<(), DomainError> {
+    fs::rename(staging_dir, extension_path).map_err(|error| {
+        if extension_path.exists() {
+            DomainError::Conflict(format!(
+                "Extension already exists at '{}'",
+                extension_path.display()
+            ))
+        } else {
+            DomainError::InternalError(format!(
+                "Failed to finalize extension installation into '{}': {error}",
+                extension_path.display()
+            ))
+        }
     })
 }
 
@@ -154,7 +160,7 @@ pub(super) fn stage_embedded_branch(
     finish_staged_embedded(repo, staging_dir, remote_url, selected, candidate)
 }
 
-fn finish_staged_embedded(
+pub(super) fn finish_staged_embedded(
     repo: gix::Repository,
     staging_dir: &Path,
     remote_url: &str,

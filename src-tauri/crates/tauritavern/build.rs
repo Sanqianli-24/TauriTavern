@@ -77,6 +77,7 @@ fn emit_update_repository() {
     if std::env::var_os(VARIABLE).is_some()
         && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android")
     {
+        check_preinstalled_extension_catalog();
         println!("cargo:rustc-cfg=android_local");
     }
     let repository = match std::env::var(VARIABLE) {
@@ -99,6 +100,21 @@ fn emit_update_repository() {
         "{VARIABLE} must be a GitHub repository in owner/name form"
     );
     println!("cargo:rustc-env={VARIABLE}={repository}");
+}
+
+fn check_preinstalled_extension_catalog() {
+    let lock = "../../../scripts/android-preinstalled-extensions.json";
+    let cache = Path::new("../../../.cache/android-preinstalled-extensions");
+    let catalog = cache.join("catalog.rs");
+    let cached_lock = cache.join("catalog.lock.json");
+    println!("cargo:rerun-if-changed={lock}");
+    println!("cargo:rerun-if-changed={}", catalog.display());
+    println!("cargo:rerun-if-changed={}", cached_lock.display());
+    let lock_data = fs::read(lock).expect("Read the Android preinstalled extension lock");
+    assert!(
+        catalog.is_file() && fs::read(cached_lock).is_ok_and(|cached| cached == lock_data),
+        "Missing or stale Android extension catalog. Run pnpm run android:build."
+    );
 }
 
 fn emit_git_build_metadata() {
